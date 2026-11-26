@@ -13,6 +13,7 @@ from data_engineering import config, data_api, select_subset
 from data_engineering.processing import clean
 from data_engineering.retrieval import index
 from evaluation.datasets import build_eval_set
+from evaluation.generation import eval_execution
 from evaluation.retrieval import eval_retrieval
 
 HEADER = "original_column_name,column_name,column_description,data_format,value_description\n"
@@ -87,7 +88,7 @@ def project(tmp_path, monkeypatch):
     paths = {"DOWNLOAD_DIR": tmp_path / "download", "RAW_DIR": tmp_path / "raw",
              "PROCESSED_DIR": tmp_path / "processed", "QUESTIONS_DIR": tmp_path / "questions",
              "RESULTS_DIR": tmp_path / "results"}
-    for module in (config, select_subset, clean, data_api, index, build_eval_set, eval_retrieval):
+    for module in (config, select_subset, clean, data_api, index, build_eval_set, eval_retrieval, eval_execution):
         for name, value in paths.items():
             if hasattr(module, name):
                 monkeypatch.setattr(module, name, value)

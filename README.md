@@ -103,3 +103,52 @@ Teammates then run `git pull`, `dvc pull` and the index command.
 | Search returns nothing | `python -m data_engineering.retrieval.index` |
 | `dvc pull` gives 401 or 403 | redo the three `dvc remote modify ... --local` lines |
 | `data/raw` missing | `dvc pull` |
+
+
+## Person B: the agent
+
+```
+question ─► retrieve ─► generate_sql ─► validate ─► execute ─► answer (text + table + sources)
+            (Qdrant,     (LLM, real DDL   (sqlglot:   (SQLite    ▲
+            fk tables)    + descriptions)  1 SELECT)    read-only)│
+                              ▲                │           │
+                              └──── retry (max 3) with the error ┘
+```
+
+```bash
+pip install -r requirements.txt        # now includes langgraph; also install your LLM provider package
+cp .env.example .env                   # then set LLM_MODEL and its API key (.env is never committed)
+python -m agent "How many accounts get a monthly statement?" --db financial
+python -m agent "Which drivers are British?" --db formula_1 --rerank
+```
+
+| File | Role |
+| --- | --- |
+| `agent/graph.py` | the LangGraph: nodes, retry loop, `run_agent()` |
+| `agent/sql_tools.py` | SQL check (one read-only SELECT), read-only execution with limits, real DDL |
+| `agent/prompts.py` | the prompts |
+| `agent/llm.py` | the LLM chosen by `LLM_MODEL` in `.env` |
+| `agent/cli.py` | `python -m agent ...` |
+
+
+### Measuring the agent (execution accuracy)
+
+```bash
+python -m evaluation.generation.eval_execution --limit 12     # quick try
+python -m evaluation.generation.eval_execution                # 4 variants x 116 dev questions (resumable)
+python -m agent.trace "..." --db formula_1                    # see every step of one question
+```
+
+Variants: `full` (whole schema, no RAG), `top3`, `top3_fk` (+ foreign-key tables), `top3_fk_rerank`.
+A question is correct when the agent's SQL returns the same set of rows as the reference SQL.
+Results: `evaluation/results/generation_metrics_<split>.json`. Use `--split eval` once, at the end.
+
+### Faithfulness of the answers
+
+```bash
+python -m evaluation.generation.eval_faithfulness --from-tag v2b --n 20           # numeric grounding (free) + 1 LLM call per answer
+python -m evaluation.generation.eval_faithfulness --from-tag v2b --n 20 --ragas   # + RAGAS faithfulness (LLM judge)
+```
+
+Numeric grounding: every number written in the answer must appear in the query result. RAGAS faithfulness: share of the
+answer's statements supported by the SQL and its result. Results: `evaluation/results/faithfulness_*.json`.

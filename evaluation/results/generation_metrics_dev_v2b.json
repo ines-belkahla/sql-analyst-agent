@@ -1,0 +1,42 @@
+{
+  "top3_fk": {
+    "questions": 40,
+    "execution_accuracy": 0.425,
+    "by_database": {
+      "financial": 0.2,
+      "formula_1": 0.417,
+      "student_club": 0.545
+    },
+    "by_difficulty": {
+      "challenging": 0.125,
+      "moderate": 0.368,
+      "simple": 0.692
+    },
+    "accuracy_if_all_needed_tables_sent": 0.484,
+    "accuracy_if_a_needed_table_missing": 0.222,
+    "avg_tables_sent": 4.35,
+    "avg_attempts": 1.02,
+    "no_valid_sql": 0,
+    "avg_seconds_per_question": 12.1
+  },
+  "full": {
+    "questions": 40,
+    "execution_accuracy": 0.525,
+    "by_database": {
+      "financial": 0.4,
+      "formula_1": 0.5,
+      "student_club": 0.636
+    },
+    "by_difficulty": {
+      "challenging": 0.25,
+      "moderate": 0.474,
+      "simple": 0.769
+    },
+    "accuracy_if_all_needed_tables_sent": 0.525,
+    "accuracy_if_a_needed_table_missing": null,
+    "avg_tables_sent": 11.0,
+    "avg_attempts": 1.05,
+    "no_valid_sql": 0,
+    "avg_seconds_per_question": 14.8
+  }
+}

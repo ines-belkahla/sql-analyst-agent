@@ -12,4 +12,12 @@ dvc
 pytest
 -e .                       # importable data_engineering and evaluation 
 
-# agent dependencies (langgraph, langchain-groq, mcp, ...)
+# agent
+langgraph
+# plus ONE LLM provider package, matching LLM_MODEL in .env (install what you use):
+#   pip install langchain-openai          (LLM_MODEL=openai:...)
+#   pip install langchain-groq            (LLM_MODEL=groq:...)
+#   pip install langchain-google-genai    (LLM_MODEL=google_genai:...)
+
+# faithfulness of the answers with RAGAS (optional, only for eval_faithfulness --ragas):
+#   pip install "ragas<1.0"
