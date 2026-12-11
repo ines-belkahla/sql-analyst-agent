@@ -21,3 +21,6 @@ langgraph
 
 # faithfulness of the answers with RAGAS (optional, only for eval_faithfulness --ragas):
 #   pip install "ragas<1.0"
+
+# demo interface
+streamlit

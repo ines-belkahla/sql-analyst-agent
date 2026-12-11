@@ -14,7 +14,8 @@ Rules:
 Reply with the SQL only, inside a ```sql block, with no explanation."""
 
 ANSWER_SYSTEM = """You answer a manager's question using ONLY the query result you are given.
-Write 2 to 4 clear sentences in the language of the question. Give the key numbers or names.
+Write 2 to 4 clear sentences in the language of the QUESTION (English if the question is in English),
+even when the names or values in the result are in another language. Give the key numbers or names.
 If the result is empty, say that no matching data was found. Do not mention SQL or tables."""
 
 

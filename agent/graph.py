@@ -144,4 +144,6 @@ def run_agent(question, db_id, evidence="", llm=None, retrieval=None, explain=Tr
             "columns": state.get("columns"), "rows": state.get("rows"), "truncated": state.get("truncated"),
             "answer": state.get("answer"), "sources": state.get("sources"),
             "tables": [h["table"] for h in state.get("tables", [])],
+            "retrieved": [{"table": h["table"], "via": h.get("via", "vector"), "vector_score": h.get("vector_score")}
+                          for h in state.get("tables", [])],
             "attempts": state.get("attempts"), "error": state.get("error"), "failures": state.get("failures")}

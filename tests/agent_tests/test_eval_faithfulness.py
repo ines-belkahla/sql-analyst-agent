@@ -39,6 +39,8 @@ class AnswerLLM:
 
 def test_extract_numbers():
     assert faith.extract_numbers("There are 4,167 accounts (12.5%).") == [(4167.0, 0), (12.5, 1)]
+    assert faith.extract_numbers("Vettel hat 397,0 Punkte") == [(397.0, 1)]           # decimal comma
+    assert faith.extract_numbers("13,5 % de 4\u202f167 comptes") == [(13.5, 1), (4167.0, 0)]   # French style
     assert faith.extract_numbers("columns A15 and A11") == []                       # names are not numbers
     assert faith.extract_numbers("on 1998-01-02") == [(1998.0, 0), (1.0, 0), (2.0, 0)]
 

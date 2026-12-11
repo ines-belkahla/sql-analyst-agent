@@ -30,14 +30,14 @@ from evaluation.generation import eval_execution
 from evaluation.generation.eval_execution import StopBenchmark, call_with_retries
 
 PREVIEW_ROWS = 20                                   # rows the LLM sees (same as the answer prompt)
-_NUMBER = re.compile(r"(?<![\w.])(\d{1,3}(?:,\d{3})+|\d+)(?:\.(\d+))?")
+_NUMBER = re.compile(r"(?<![\w.])(\d{1,3}(?:[,\u202f\u00a0]\d{3})+|\d+)(?:[.,](\d+))?")
 _NO_DATA = re.compile(r"\b(no|none|nothing|not found|empty|zero)\b", re.I)
 
 
 # ---------- 1. numeric grounding (no LLM) ----------
 def extract_numbers(text):
-    """[(value, decimals)] for each number of a text: '4,167' -> 4167, '12.5%' -> 12.5 with 1 decimal."""
-    return [(float(whole.replace(",", "") + ("." + frac if frac else "")), len(frac or ""))
+    """[(value, decimals)] for each number of a text: '4,167' -> 4167, '12.5%' -> 12.5, '397,0' -> 397.0 (decimal comma)."""
+    return [(float(re.sub(r"[,\u202f\u00a0]", "", whole) + ("." + frac if frac else "")), len(frac or ""))
             for whole, frac in _NUMBER.findall(text or "")]
 
 

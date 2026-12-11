@@ -152,3 +152,10 @@ python -m evaluation.generation.eval_faithfulness --from-tag v2b --n 20 --ragas 
 
 Numeric grounding: every number written in the answer must appear in the query result. RAGAS faithfulness: share of the
 answer's statements supported by the SQL and its result. Results: `evaluation/results/faithfulness_*.json`.
+
+### Demo (Person C)
+
+```bash
+docker compose up -d
+streamlit run streamlit_app.py
+```
