@@ -75,6 +75,7 @@ function ago(ts) {
 }
 function cleanup() {
   if (stream) { stream.close(); stream = null; }
+  closeDetails();
   charts.forEach(c => c.destroy && c.destroy()); charts = [];
 }
 function setTitle(title) { $("#pageTitle").textContent = title; }
@@ -184,7 +185,11 @@ function viewAssistant(parts, params) {
           <textarea id="q" rows="1" placeholder="Ask a question about your data…"></textarea>
           <div class="chat-bar">
             ${dbSelect("db", startDb)}
-            <label class="check" title="More precise, slower"><input type="checkbox" id="rerank"> Rerank tables</label>
+            <div class="mode-switch" role="radiogroup" aria-label="Agent">
+              <button type="button" role="radio" data-mode="normal" title="Fixed pipeline: retrieve, write SQL, check, run, answer">Normal</button>
+              <button type="button" role="radio" data-mode="agentic" title="The LLM chooses which tools to call (MCP)">Agentic</button>
+            </div>
+            <label class="check" id="rerankBox" title="More precise, slower"><input type="checkbox" id="rerank"> Rerank tables</label>
             <button class="btn primary send" id="ask" aria-label="Ask" title="Ask (Enter)">${svg("arrow", 18)}</button>
           </div>
         </div>
@@ -199,11 +204,20 @@ function viewAssistant(parts, params) {
     $("#examples").innerHTML = (EXAMPLES[$("#db").value] || []).map(x => `<button class="chip" type="button" data-q="${esc(x)}">${esc(x)}</button>`).join("");
     $$("#examples .chip").forEach(c => c.onclick = () => { q.value = c.dataset.q; grow(); submit(); });
   };
+  let mode = ["normal", "agentic"].includes(params.get("mode")) ? params.get("mode") : savedMode();
+  const setMode = m => {
+    mode = m;
+    $$(".mode-switch button").forEach(b => { const on = b.dataset.mode === m; b.classList.toggle("on", on); b.setAttribute("aria-checked", on); });
+    $("#rerankBox").classList.toggle("hidden", m === "agentic");      // reranking only exists in the fixed pipeline
+    try { localStorage.setItem("askMode", m); } catch (e) {}
+  };
+  $$(".mode-switch button").forEach(b => b.onclick = () => setMode(b.dataset.mode));
+  setMode(mode);
   const submit = () => {
     const text = q.value.trim();
     if (text.length < 3) return;
     $("#chatCenter").classList.add("asked");
-    runQuestion(text, $("#db").value, $("#rerank").checked);
+    runQuestion(text, $("#db").value, $("#rerank").checked, mode);
   };
   $("#db").onchange = renderExamples;
   $("#ask").onclick = submit;
@@ -212,6 +226,40 @@ function viewAssistant(parts, params) {
   renderExamples();
   q.focus();
   if (params.get("q")) { q.value = params.get("q"); grow(); if (params.get("run")) submit(); }
+}
+
+function savedMode() { try { return localStorage.getItem("askMode") === "agentic" ? "agentic" : "normal"; } catch (e) { return "normal"; } }
+
+// Agentic mode: the steps are not known in advance, the LLM chooses them; each tool call is added as it happens
+function buildAgentPipeline() {
+  const box = $("#pipeline"); box.classList.remove("hidden");
+  box.innerHTML = `<div class="pipeline-head"><h3>Agent steps</h3><span class="pill blue">Agentic · the LLM chooses its tools</span><span id="pDomain"></span></div>
+    <ol class="steps" id="agentSteps">
+      <li class="step pending" data-stage="1"><span class="mark">1</span><div><div class="name">Understanding the question</div><div class="detail"></div></div><span class="ms"></span></li>
+      <li class="step pending" data-stage="2"><span class="mark">2</span><div><div class="name">Identifying the relevant data domain</div><div class="detail"></div></div><span class="ms"></span></li>
+    </ol>`;
+}
+function agentThinking(on) {
+  const old = $("#agentThink"); if (old) old.remove();
+  if (on) $("#agentSteps").insertAdjacentHTML("beforeend",
+    '<li class="step running" id="agentThink"><span class="mark"></span><div><div class="name">The LLM is deciding what to do next…</div><div class="detail"></div></div><span class="ms"></span></li>');
+}
+const TOOL_LABEL = {find_tables: "Searches the tables (RAG)", table_ddl: "Reads the real table definitions", run_sql: "Runs a read-only SQL query", databases: "Lists the databases"};
+function onToolCall(ev) {
+  agentThinking(false);
+  $("#agentSteps").insertAdjacentHTML("beforeend", `<li class="step running" data-call="${ev.step}"><span class="mark"></span>
+    <div><div class="name">${esc(TOOL_LABEL[ev.tool] || ev.tool)} <span class="pill blue">${esc(ev.tool)}</span></div>
+    <div class="detail">${esc(ev.args.slice(0, 220))}${ev.args.length > 220 ? "…" : ""}</div></div><span class="ms"></span></li>`);
+}
+function onToolResult(ev) {
+  const li = $(`.step[data-call="${ev.step}"]`);
+  if (li) {
+    li.className = `step ${ev.ok ? "done" : "error"}`;
+    $(".mark", li).textContent = ev.ok ? "✓" : "✕";
+    $(".detail", li).insertAdjacentHTML("beforeend", `<div>${ev.ok ? "→ " : ""}${esc(ev.summary)}${ev.ok ? "" : " · the LLM can fix it and try again"}</div>`);
+    $(".ms", li).textContent = fmtMs(ev.ms);
+  }
+  agentThinking(true);
 }
 
 function buildPipeline() {
@@ -253,15 +301,18 @@ function onStage(ev) {
   if (ev.id === 3 && ev.status === "done") $("#pTables").innerHTML = `<span class="muted">Tables:</span> ${tablePills(d.tables)}`;
 }
 
-function runQuestion(question, db, rerank) {
+function runQuestion(question, db, rerank, mode = "normal") {
   cleanup();
-  buildPipeline();
+  const agentic = mode === "agentic";
+  agentic ? buildAgentPipeline() : buildPipeline();
   $("#results").innerHTML = "";
   const btn = $("#ask"); btn.disabled = true;
   let finished = false;
-  const finish = () => { finished = true; btn.disabled = false; if (stream) { stream.close(); stream = null; } };
-  stream = new EventSource("/api/ask/stream?" + new URLSearchParams({question, db, rerank: rerank ? "true" : "false"}));
-  stream.addEventListener("stage", e => onStage(JSON.parse(e.data)));
+  const finish = () => { finished = true; btn.disabled = false; if (stream) { stream.close(); stream = null; } if (agentic) agentThinking(false); };
+  stream = new EventSource("/api/ask/stream?" + new URLSearchParams({question, db, mode, rerank: rerank && !agentic ? "true" : "false"}));
+  stream.addEventListener("stage", e => { const ev = JSON.parse(e.data); onStage(ev); if (agentic && ev.id === 2 && ev.status === "done") agentThinking(true); });
+  stream.addEventListener("tool_call", e => onToolCall(JSON.parse(e.data)));
+  stream.addEventListener("tool_result", e => onToolResult(JSON.parse(e.data)));
   stream.addEventListener("result", e => { finish(); renderResults(JSON.parse(e.data)); });
   stream.addEventListener("failure", e => {
     finish(); const f = JSON.parse(e.data);
@@ -293,39 +344,81 @@ function drawChart(canvas, chart, accent) {
       scales: {x: {grid: {display: false}}, y: {grid: {color: "#EEF3FB"}, border: {display: false}, beginAtZero: true}}}}));
 }
 
+// The answer stays in the middle; its statistics and details open in a panel on the right, which can be toggled
+function detailsWanted() { try { const v = localStorage.getItem("detailsOpen"); return v === null ? window.innerWidth >= 1200 : v === "1"; } catch (e) { return window.innerWidth >= 1200; } }
+function setDetails(open, remember = true) {
+  const panel = $("#detailPanel"); if (!panel) return;
+  panel.classList.toggle("open", open);
+  document.body.classList.toggle("details-open", open);
+  panel.setAttribute("aria-hidden", !open);
+  $$(".details-toggle").forEach(b => { b.setAttribute("aria-expanded", open); b.classList.toggle("on", open); });
+  if (remember) try { localStorage.setItem("detailsOpen", open ? "1" : "0"); } catch (e) {}
+}
+function closeDetails() {
+  const panel = $("#detailPanel"); if (panel) panel.remove();
+  const tab = $("#detailTab"); if (tab) tab.remove();
+  document.body.classList.remove("details-open", "has-details");
+}
+document.addEventListener("keydown", e => { if (e.key === "Escape" && $("#detailPanel.open")) setDetails(false); });
+
 function renderResults(r) {
   const d = domainOf(r.domain.id), ok = r.status === "success";
+  const agentic = r.mode === "agentic";
   const kpis = r.kpis.length ? `<div class="kpis">${r.kpis.map(k => `<div class="kpi"><small>${esc(k.label)}</small><strong>${fmt(k.value, k.label)}</strong>${k.hint ? `<span>${esc(k.hint)}</span>` : ""}</div>`).join("")}</div>` : "";
-  const timings = Object.entries(r.stage_ms).sort((a, b) => a[0] - b[0]).map(([i, ms]) => `<div class="timing"><small>${i}. ${STAGES[i - 1][1].split(" (")[0]}</small><b>${fmtMs(ms)}</b></div>`).join("");
+  const timings = Object.entries(r.stage_ms).sort((a, b) => a[0] - b[0]).map(([i, ms]) => `<div class="timing"><small>${isNaN(i) ? esc(i) : `${i}. ${STAGES[i - 1][1].split(" (")[0]}`}</small><b>${fmtMs(ms)}</b></div>`).join("");
+  const chain = agentic && r.tool_calls && r.tool_calls.length ? `<section class="dp-section"><h3>Tools called by the LLM</h3>
+    <div class="tool-chain">${r.tool_calls.map(c => `<span class="pill blue">${c.step}. ${esc(c.tool)}</span>`).join('<span class="muted">→</span>')}</div>
+    <p class="muted dp-note">Called through the MCP server, in the order the LLM chose.</p></section>` : "";
+  const glance = [["Rows", `${r.rows.length}${r.truncated ? "+" : ""}`], ["Tables used", r.tables.length],
+                  [agentic ? "SQL runs" : "Attempts", r.attempts ?? "–"], ["Time", fmtMs(Math.round(r.seconds * 1000))]];
+
+  // 1. the answer, alone in the middle
   $("#results").innerHTML = `
     <div class="card answer" style="${vars(d)};--accent:${ok ? d.accent : "var(--red)"}">
       <div class="answer-head"><span class="pill ${ok ? "ok" : "bad"}">${ok ? "Success" : "Failed"}</span>${domainPill(r.domain.id, r.domain.mode === "auto" ? ` · auto-detected (${Math.round(r.domain.confidence * 100)}%)` : "")}
-        <span class="pill">${fmtMs(Math.round(r.seconds * 1000))}</span><span class="pill">${r.attempts} attempt${r.attempts === 1 ? "" : "s"}</span></div>
+        <span class="pill blue">${agentic ? "Agentic" : "Normal"}</span></div>
       <div class="text">${esc(r.answer)}</div>
+      ${r.sources.length ? `<p class="answer-sources">Sources: ${r.sources.map(s => `<code>${esc(s)}</code>`).join(" ")}</p>` : ""}
       ${r.domain.mode === "auto" ? `<p class="muted" style="margin-top:10px">Wrong domain? Choose a data source above and ask again.</p>` : ""}
-    </div>
-    ${kpis}
-    ${r.chart.type !== "none" ? `<div class="card"><div class="card-head"><h3>Visualization</h3><span class="muted">${esc(r.chart.x)}${r.chart.truncated ? " · first points only" : ""}</span></div><div class="chart-box"><canvas id="resChart"></canvas></div></div>` : ""}
-    ${r.rows.length ? `<div class="card"><div class="card-head"><h3>Results <span class="muted">(${r.rows.length}${r.truncated ? "+" : ""} rows)</span></h3>
-      <button class="btn small" id="csv">${svg("download", 15)} Export CSV</button></div><div class="table-wrap">${tableHtml(r.columns, r.rows)}</div></div>` : ""}
-    <div class="grid2">
-      <div class="card"><div class="card-head"><h3>Generated SQL</h3><button class="btn small" id="copySql">${svg("copy", 15)} Copy</button></div>
+      <div class="answer-foot"><button class="btn small details-toggle" type="button" aria-controls="detailPanel">${svg("grid", 15)} Statistics &amp; details</button>
+        <span class="muted">${r.rows.length}${r.truncated ? "+" : ""} row(s)${r.chart.type !== "none" ? " · chart" : ""} · ${fmtMs(Math.round(r.seconds * 1000))}</span></div>
+    </div>`;
+
+  // 2. everything else, in the panel on the right
+  closeDetails();
+  document.body.insertAdjacentHTML("beforeend", `
+    <aside class="detail-panel" id="detailPanel" aria-label="Statistics and details of this answer" aria-hidden="true" style="${vars(d)}">
+      <div class="dp-head"><div><h2>Statistics &amp; details</h2><p class="muted">${esc(r.question)}</p></div>
+        <button class="menu-btn dp-close" type="button" aria-label="Close the details" title="Close (Esc)">✕</button></div>
+      <section class="dp-section"><div class="glance">${glance.map(([l, v]) => `<div><small>${l}</small><b>${v}</b></div>`).join("")}</div>${kpis}</section>
+      ${r.chart.type !== "none" ? `<section class="dp-section"><h3>Visualization <span class="muted">${esc(r.chart.x)}${r.chart.truncated ? " · first points only" : ""}</span></h3><div class="chart-box"><canvas id="resChart"></canvas></div></section>` : ""}
+      ${r.rows.length ? `<section class="dp-section"><div class="card-head"><h3>Results <span class="muted">(${r.rows.length}${r.truncated ? "+" : ""} rows)</span></h3>
+        <button class="btn small" id="csv">${svg("download", 15)} CSV</button></div><div class="table-wrap">${tableHtml(r.columns, r.rows)}</div></section>` : ""}
+      ${chain}
+      <section class="dp-section"><div class="card-head"><h3>Generated SQL</h3><button class="btn small" id="copySql">${svg("copy", 15)} Copy</button></div>
         <pre class="sql" id="sqlBox"></pre>
-        ${r.failures.length ? `<div class="failures"><p class="muted">${r.failures.length} earlier attempt(s) were rejected and fixed:</p>${r.failures.map(f => `<p class="muted"><span class="pill bad">rejected</span> ${esc(f.error)}</p>`).join("")}</div>` : ""}</div>
-      <div class="card"><div class="card-head"><h3>Retrieved tables and columns</h3><span class="muted">RAG transparency</span></div>
+        ${r.failures.length ? `<div class="failures"><p class="muted">${r.failures.length} earlier attempt(s) were rejected and fixed:</p>${r.failures.map(f => `<p class="muted"><span class="pill bad">rejected</span> ${esc(f.error)}</p>`).join("")}</div>` : ""}</section>
+      <section class="dp-section"><h3>Retrieved tables and columns <span class="muted">RAG transparency</span></h3>
         <div class="rt">${r.tables.map(t => `<div class="rt-item"><div class="rt-top"><b>${esc(t.table)}</b>${t.via === "fk"
-          ? '<span class="pill warn">added: linked by a foreign key</span>'
+          ? '<span class="pill warn">linked by a foreign key</span>'
           : t.via === "all" ? '<span class="pill">whole schema</span>'
-          : `<span class="bar" title="similarity"><i style="width:${Math.max(4, Math.min(100, Math.round((t.relevance || 0) * 100)))}%"></i></span><span class="muted">relevance ${(+t.relevance).toFixed(3)}</span>`}</div>
+          : `<span class="bar" title="similarity"><i style="width:${Math.max(4, Math.min(100, Math.round((t.relevance || 0) * 100)))}%"></i></span><span class="muted">${(+t.relevance).toFixed(3)}</span>`}</div>
           <div class="cols">${t.columns.map(c => `<span>${esc(c)}</span>`).join("")}</div>
-          ${t.source ? `<div class="src">Source: ${esc(t.source)}</div>` : ""}</div>`).join("")}</div></div></div>
-    <div class="card"><div class="card-head"><h3>Execution</h3><span class="pill ${ok ? "ok" : "bad"}">${ok ? "Completed" : "Failed"} in ${fmtMs(Math.round(r.seconds * 1000))}</span></div>
-      <div class="timings">${timings}</div></div>`;
+          ${t.source ? `<div class="src">Source: ${esc(t.source)}</div>` : ""}</div>`).join("")}</div></section>
+      <section class="dp-section"><div class="card-head"><h3>Execution</h3><span class="pill ${ok ? "ok" : "bad"}">${ok ? "Completed" : "Failed"} in ${fmtMs(Math.round(r.seconds * 1000))}</span></div>
+        <div class="timings">${timings}</div></section>
+    </aside>
+    <button class="detail-tab details-toggle" id="detailTab" type="button" aria-controls="detailPanel" title="Statistics & details">${svg("grid", 16)}<span>Details</span></button>`);
+  document.body.classList.add("has-details");
+  $$(".details-toggle").forEach(b => b.onclick = () => setDetails(!$("#detailPanel").classList.contains("open")));
+  $(".dp-close").onclick = () => setDetails(false);
+
   $("#sqlBox").textContent = r.sql || "-- no SQL was produced";
   $("#copySql").onclick = e => { navigator.clipboard && navigator.clipboard.writeText(r.sql || ""); e.currentTarget.lastChild.textContent = " Copied"; };
   const csv = $("#csv");
   if (csv) csv.onclick = () => { const a = document.createElement("a"); a.href = URL.createObjectURL(new Blob([toCsv(r.columns, r.rows)], {type: "text/csv"})); a.download = "result.csv"; a.click(); };
   if (r.chart.type !== "none") drawChart($("#resChart"), r.chart, d.accent);
+  setDetails(detailsWanted(), false);
   $("#results").scrollIntoView({behavior: "smooth", block: "start"});
 }
 

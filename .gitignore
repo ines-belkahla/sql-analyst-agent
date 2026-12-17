@@ -15,3 +15,5 @@ evaluation/results/*.csv
 __pycache__/
 *.egg-info/
 .pytest_cache/
+docs/mcp_server.log
+app_data/
