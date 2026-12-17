@@ -195,7 +195,7 @@ function viewAssistant(parts, params) {
         </div>
         <div class="chips center" id="examples"></div>
       </section>
-      <section class="card pipeline hidden" id="pipeline"></section>
+      <section class="pipeline hidden" id="pipeline" aria-live="polite"></section>
       <section class="results" id="results"></section>
     </div>`;
   const q = $("#q");
@@ -230,10 +230,28 @@ function viewAssistant(parts, params) {
 
 function savedMode() { try { return localStorage.getItem("askMode") === "agentic" ? "agentic" : "normal"; } catch (e) { return "normal"; } }
 
+// The steps show as a light grey "working" trail: each step appears when it starts; once the answer is there,
+// the trail folds into one line that can be opened again.
+function pipelineHead(label) {
+  return `<button type="button" class="pl-head" id="plHead" aria-expanded="true"><span class="pl-spin"></span><span class="pl-title">${label}</span>
+    <span class="pl-chev">${svg("arrow", 14)}</span></button><span id="pDomain" hidden></span><span id="pTables" hidden></span>`;
+}
+function finishPipeline(ok, seconds) {
+  const box = $("#pipeline"); if (!box || box.classList.contains("finished")) return;
+  const n = $$(".step.done, .step.error", box).filter(li => li.id !== "agentThink").length;
+  const time = seconds != null ? ` in ${fmtMs(Math.round(seconds * 1000))}` : "";
+  $(".pl-title", box).textContent = `${ok ? "Done" : "Stopped"}${time} · ${n} step${n === 1 ? "" : "s"}`;
+  box.classList.add("finished");
+  const head = $("#plHead");
+  const fold = collapsed => { box.classList.toggle("collapsed", collapsed); head.setAttribute("aria-expanded", !collapsed); };
+  head.onclick = () => fold(!box.classList.contains("collapsed"));
+  fold(ok);                                  // after a failure the steps stay open, so the error can be read
+}
+
 // Agentic mode: the steps are not known in advance, the LLM chooses them; each tool call is added as it happens
 function buildAgentPipeline() {
   const box = $("#pipeline"); box.classList.remove("hidden");
-  box.innerHTML = `<div class="pipeline-head"><h3>Agent steps</h3><span class="pill blue">Agentic · the LLM chooses its tools</span><span id="pDomain"></span></div>
+  box.className = "pipeline"; box.innerHTML = `${pipelineHead("The agent is working…")}
     <ol class="steps" id="agentSteps">
       <li class="step pending" data-stage="1"><span class="mark">1</span><div><div class="name">Understanding the question</div><div class="detail"></div></div><span class="ms"></span></li>
       <li class="step pending" data-stage="2"><span class="mark">2</span><div><div class="name">Identifying the relevant data domain</div><div class="detail"></div></div><span class="ms"></span></li>
@@ -264,7 +282,7 @@ function onToolResult(ev) {
 
 function buildPipeline() {
   const box = $("#pipeline"); box.classList.remove("hidden");
-  box.innerHTML = `<div class="pipeline-head"><h3>AI processing pipeline</h3><span id="pDomain"></span><span id="pTables"></span></div>
+  box.className = "pipeline"; box.innerHTML = `${pipelineHead("Working on your question…")}
     <ol class="steps">${STAGES.map(([id, name]) => `<li class="step pending" data-stage="${id}"><span class="mark">${id}</span>
       <div><div class="name">${name}</div><div class="detail"></div></div><span class="ms"></span></li>`).join("")}</ol>`;
 }
@@ -313,13 +331,13 @@ function runQuestion(question, db, rerank, mode = "normal") {
   stream.addEventListener("stage", e => { const ev = JSON.parse(e.data); onStage(ev); if (agentic && ev.id === 2 && ev.status === "done") agentThinking(true); });
   stream.addEventListener("tool_call", e => onToolCall(JSON.parse(e.data)));
   stream.addEventListener("tool_result", e => onToolResult(JSON.parse(e.data)));
-  stream.addEventListener("result", e => { finish(); renderResults(JSON.parse(e.data)); });
+  stream.addEventListener("result", e => { finish(); const r = JSON.parse(e.data); finishPipeline(r.status === "success", r.seconds); renderResults(r); });
   stream.addEventListener("failure", e => {
-    finish(); const f = JSON.parse(e.data);
+    finish(); finishPipeline(false); const f = JSON.parse(e.data);
     $("#results").innerHTML = `<div class="card answer" style="--accent:var(--red)"><div class="answer-head"><span class="pill bad">Failed</span></div>
       <div class="text">${esc(f.message)}</div><p class="muted" style="margin-top:10px">${esc(f.hint)}</p></div>`;
   });
-  stream.onerror = () => { if (!finished) { finish(); $("#results").innerHTML = '<div class="card answer" style="--accent:var(--red)"><div class="text">The connection to the server was lost. Is the backend still running?</div></div>'; } };
+  stream.onerror = () => { if (!finished) { finish(); finishPipeline(false); $("#results").innerHTML = '<div class="card answer" style="--accent:var(--red)"><div class="text">The connection to the server was lost. Is the backend still running?</div></div>'; } };
 }
 
 function tableHtml(columns, rows) {
