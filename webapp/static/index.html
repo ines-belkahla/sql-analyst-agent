@@ -6,28 +6,25 @@
   <title>InsightIQ · AI Business Intelligence</title>
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,500;9..144,600;9..144,700&family=Plus+Jakarta+Sans:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
+  <meta name="theme-color" content="#DFE6EF">
   <link rel="stylesheet" href="/static/styles.css">
 </head>
 <body>
   <div class="shell">
     <aside class="sidebar" id="sidebar">
-      <a class="brand" href="#/dashboard"><span class="brand-mark" id="brandMark"></span><span>Insight<b>IQ</b></span></a>
+      <div class="brand"><button class="brand-mark" id="brandMark" type="button" aria-label="Hide the menu" title="Hide the menu"></button><a href="#/assistant">Insight<b>IQ</b></a></div>
       <nav class="nav" id="nav">
-        <a href="#/dashboard" data-page="dashboard"></a>
         <a href="#/assistant" data-page="assistant"></a>
+        <a href="#/dashboard" data-page="dashboard"></a>
         <a href="#/explorer" data-page="explorer"></a>
         <a href="#/history" data-page="history"></a>
       </nav>
-      <div class="side-foot">
-        <div class="side-status" id="sideStatus"><i></i><span>Checking connections…</span></div>
-        <small>AI Business Intelligence<br>Natural language → SQL → insight</small>
-      </div>
     </aside>
     <main class="main">
       <header class="topbar">
-        <button class="menu-btn" id="menuBtn" aria-label="Menu">☰</button>
-        <div><h1 id="pageTitle">Dashboard</h1><p id="pageSub"></p></div>
+        <button class="menu-btn" id="menuBtn" aria-label="Show the menu" title="Show the menu"></button>
+        <h1 id="pageTitle">AI Assistant</h1>
         <div class="chip-health" id="healthChip"></div>
       </header>
       <div id="view"></div>

@@ -30,11 +30,22 @@ const ICON = {
 const svg = (name, size = 18) => `<svg class="ic" width="${size}" height="${size}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">${ICON[name] || ""}</svg>`;
 
 const DOMAINS = {
-  financial:    {label: "Finance",      accent: "#16A34A", soft: "#E7F7EE", icon: "wallet", desc: "Financial data and business performance."},
-  formula_1:    {label: "Formula 1",    accent: "#E11D48", soft: "#FDE8EC", icon: "flag",   desc: "Formula 1 racing statistics and performance data."},
-  student_club: {label: "Student Club", accent: "#7C3AED", soft: "#F0E9FE", icon: "cap",    desc: "Student club activities, memberships, and events."},
+  financial:    {label: "Finance",      accent: "#1F9D6B", soft: "#E4F6EE", icon: "wallet", desc: "Financial data and business performance."},
+  formula_1:    {label: "Formula 1",    accent: "#DC4B63", soft: "#FDECEF", icon: "flag",   desc: "Formula 1 racing statistics and performance data."},
+  student_club: {label: "Student Club", accent: "#7C5CE6", soft: "#F0ECFE", icon: "cap",    desc: "Student club activities, memberships, and events."},
 };
-const domainOf = id => DOMAINS[id] || {label: id || "Unknown", accent: "#2F6BFF", soft: "#EAF0FF", icon: "db", desc: ""};
+const domainOf = id => DOMAINS[id] || {label: id || "Unknown", accent: "#3B82F6", soft: "#EEF5FF", icon: "db", desc: ""};
+
+// Charts follow the app's fonts and soft colours
+if (typeof Chart !== "undefined") {
+  Chart.defaults.font.family = '"Plus Jakarta Sans", system-ui, sans-serif';
+  Chart.defaults.color = "#6B7A93";
+  Chart.defaults.borderColor = "#E3ECF8";
+  Chart.defaults.plugins.tooltip.backgroundColor = "#16233F";
+  Chart.defaults.plugins.tooltip.padding = 10;
+  Chart.defaults.plugins.tooltip.cornerRadius = 10;
+  Chart.defaults.animation.duration = 700;
+}
 const vars = d => `--accent:${d.accent};--soft-c:${d.soft}`;
 const DB_OPTIONS = ["all", "financial", "formula_1", "student_club"];
 const dbLabel = id => id === "all" ? "All Databases" : domainOf(id).label;
@@ -66,17 +77,13 @@ function cleanup() {
   if (stream) { stream.close(); stream = null; }
   charts.forEach(c => c.destroy && c.destroy()); charts = [];
 }
-function setTitle(title, sub) { $("#pageTitle").textContent = title; $("#pageSub").textContent = sub || ""; }
+function setTitle(title) { $("#pageTitle").textContent = title; }
 const goAsk = (q, db, run = true) => { location.hash = "#/assistant?" + new URLSearchParams({q, db, ...(run ? {run: 1} : {})}); };
 
 // ---------- connection health ----------
 let health = null;
 async function loadHealth() {
   try { health = await api("/api/health"); } catch (e) { health = null; }
-  const ok = health && health.qdrant.ok && health.databases.every(d => d.ok);
-  const side = $("#sideStatus");
-  side.className = "side-status " + (ok ? "ok" : "bad");
-  $("span", side).textContent = !health ? "Backend unreachable" : ok ? "All systems connected" : "Attention needed";
   $("#healthChip").innerHTML = !health ? '<span class="pill bad">Backend offline</span>' :
     `<span class="pill ${health.qdrant.ok ? "ok" : "bad"}">Vector search ${health.qdrant.ok ? "connected" : "offline"}</span>
      <span class="pill ${health.llm.configured ? "blue" : "warn"}">${health.llm.configured ? esc(health.llm.model) : "LLM not configured"}</span>`;
@@ -87,36 +94,28 @@ async function loadHealth() {
 const PAGES = {dashboard: viewDashboard, assistant: viewAssistant, explorer: viewExplorer, history: viewHistory};
 function route() {
   cleanup();
-  const [path, query] = (location.hash || "#/dashboard").slice(1).split("?");
+  const [path, query] = (location.hash || "#/assistant").slice(1).split("?");
   const parts = path.split("/").filter(Boolean);
-  const page = PAGES[parts[0]] ? parts[0] : "dashboard";
+  const page = PAGES[parts[0]] ? parts[0] : "assistant";
   $$("#nav a").forEach(a => a.classList.toggle("active", a.dataset.page === page));
   $("#sidebar").classList.remove("open");
-  window.scrollTo(0, 0);
+  window.scrollTo({top: 0, behavior: "instant"});
+  view.classList.remove("fade-in"); void view.offsetWidth; view.classList.add("fade-in");   // soft page transition
   PAGES[page](parts, new URLSearchParams(query || ""));
 }
 
 // ---------- dashboard ----------
 function sourceCard(db) {
   const d = domainOf(db.id);
-  return `<article class="card source" style="${vars(d)}">
-    <div class="source-top"><span class="source-icon">${svg(d.icon, 22)}</span>
-      <span class="status ${db.ok ? "ok" : "bad"}"><i></i>${db.ok ? "Connected" : "Offline"}</span></div>
-    <h4>${esc(d.label)}</h4><p>${esc(d.desc)}</p>
-    <div class="source-stats"><span><b>${db.tables}</b> tables</span><span><b>${fmt(db.rows)}</b> rows</span><span><b>${db.documents ?? "–"}</b> indexed</span></div>
-    <a class="link" href="#/explorer/${db.id}">Explore Database ${svg("arrow", 16)}</a></article>`;
+  return `<article class="ticket">
+      <h4>${esc(d.label)}</h4><p>${esc(d.desc)}</p>
+      <div class="source-stats"><span><b>${db.tables}</b> tables</span><span><b>${fmt(db.rows)}</b> rows</span><span><b>${db.documents ?? "–"}</b> indexed</span></div>
+      <a class="link" href="#/explorer/${db.id}">Explore Database ${svg("arrow", 16)}</a></article>`;
 }
+
 async function viewDashboard() {
-  setTitle("Dashboard", "Your connected data, recent questions and insights");
+  setTitle("Dashboard");
   view.innerHTML = `
-    <section class="card hero">
-      <h2>Welcome back</h2>
-      <p>Ask anything about your data in plain language. The AI finds the right tables, writes a safe SQL query and explains the result.</p>
-      <form class="askbar" id="heroForm">${dbSelect("heroDb", "all")}
-        <input id="heroQ" placeholder="Ask a question about your data…" autocomplete="off">
-        <button class="btn primary" type="submit">Ask AI ${svg("spark")}</button></form>
-      <div class="chips">${EXAMPLES.all.slice(0, 3).map(q => `<button class="chip" type="button" data-q="${esc(q)}">${esc(q)}</button>`).join("")}</div>
-    </section>
     <section class="section"><div class="section-head"><h3>Connected Data Sources</h3><span>Live status from the backend</span></div>
       <div class="grid3" id="sources"><div class="skeleton"></div><div class="skeleton"></div><div class="skeleton"></div></div></section>
     <section class="section"><div class="kpis" id="usage"></div></section>
@@ -126,8 +125,6 @@ async function viewDashboard() {
     <section class="section grid2">
       <div class="card"><h3>Recent insights</h3><div id="insights"></div></div>
       <div class="card"><h3>Connection health</h3><div id="healthList"></div></div></section>`;
-  $("#heroForm").onsubmit = e => { e.preventDefault(); const q = $("#heroQ").value.trim(); if (q) goAsk(q, $("#heroDb").value); };
-  $$(".hero .chip").forEach(c => c.onclick = () => goAsk(c.dataset.q, "all"));
 
   const [h, st, hist] = await Promise.allSettled([loadHealth(), api("/api/stats"), api("/api/history?limit=6")]);
   const hv = h.value;
@@ -165,8 +162,8 @@ async function viewDashboard() {
   if (!total) box.innerHTML = '<div class="empty">The distribution appears after your first questions.</div>';
   else if (typeof Chart === "undefined") box.innerHTML = '<div class="empty">Chart library not loaded (check your internet connection).</div>';
   else charts.push(new Chart($("#domainChart"), {type: "doughnut",
-    data: {labels: ids.map(i => DOMAINS[i].label), datasets: [{data: ids.map(i => by[i] || 0), backgroundColor: ids.map(i => DOMAINS[i].accent), borderWidth: 0}]},
-    options: {responsive: true, maintainAspectRatio: false, cutout: "68%", plugins: {legend: {position: "bottom"}}}}));
+    data: {labels: ids.map(i => DOMAINS[i].label), datasets: [{data: ids.map(i => by[i] || 0), backgroundColor: ids.map(i => DOMAINS[i].accent), borderWidth: 0, borderRadius: 8, spacing: 4}]},
+    options: {responsive: true, maintainAspectRatio: false, cutout: "68%", plugins: {legend: {position: "bottom", labels: {usePointStyle: true, pointStyle: "circle", padding: 18}}}}}));
 }
 
 // ---------- AI assistant ----------
@@ -175,28 +172,46 @@ const STAGES = [[1, "Understanding the question"], [2, "Identifying the relevant
   [7, "Analyzing the results"], [8, "Generating the explanation and visualization"]];
 
 function viewAssistant(parts, params) {
-  setTitle("AI Assistant", "Ask in natural language. Every step of the pipeline is shown.");
+  setTitle("AI Assistant");
   const startDb = DB_OPTIONS.includes(params.get("db")) ? params.get("db") : "all";
   view.innerHTML = `
-    <section class="card composer">
-      <div class="composer-top"><label for="db">Data source</label>${dbSelect("db", startDb)}</div>
-      <textarea id="q" placeholder="Ask a question about your data…"></textarea>
-      <div class="composer-actions"><div class="chips" id="examples"></div>
-        <button class="btn primary" id="ask">Ask AI ${svg("spark")}</button></div>
-      <label class="check"><input type="checkbox" id="rerank"> Rerank the retrieved tables (more precise, slower)</label>
-    </section>
-    <section class="card pipeline hidden" id="pipeline"></section>
-    <section class="results" id="results"></section>`;
+    <div class="assistant-page">
+      <section class="chat-center" id="chatCenter">
+        <div class="chat-hello"><span class="hello-mark">${svg("spark", 26)}</span>
+          <h2>What would you like to know?</h2>
+          <p>Ask in plain language. I find the right tables, write a safe SQL query and explain the result.</p></div>
+        <div class="chat-box">
+          <textarea id="q" rows="1" placeholder="Ask a question about your data…"></textarea>
+          <div class="chat-bar">
+            ${dbSelect("db", startDb)}
+            <label class="check" title="More precise, slower"><input type="checkbox" id="rerank"> Rerank tables</label>
+            <button class="btn primary send" id="ask" aria-label="Ask" title="Ask (Enter)">${svg("arrow", 18)}</button>
+          </div>
+        </div>
+        <div class="chips center" id="examples"></div>
+      </section>
+      <section class="card pipeline hidden" id="pipeline"></section>
+      <section class="results" id="results"></section>
+    </div>`;
+  const q = $("#q");
+  const grow = () => { q.style.height = "auto"; q.style.height = Math.min(q.scrollHeight, 220) + "px"; };
   const renderExamples = () => {
-    $("#examples").innerHTML = (EXAMPLES[$("#db").value] || []).map(q => `<button class="chip" type="button" data-q="${esc(q)}">${esc(q)}</button>`).join("");
-    $$("#examples .chip").forEach(c => c.onclick = () => { $("#q").value = c.dataset.q; submit(); });
+    $("#examples").innerHTML = (EXAMPLES[$("#db").value] || []).map(x => `<button class="chip" type="button" data-q="${esc(x)}">${esc(x)}</button>`).join("");
+    $$("#examples .chip").forEach(c => c.onclick = () => { q.value = c.dataset.q; grow(); submit(); });
   };
-  const submit = () => { const q = $("#q").value.trim(); if (q.length >= 3) runQuestion(q, $("#db").value, $("#rerank").checked); };
+  const submit = () => {
+    const text = q.value.trim();
+    if (text.length < 3) return;
+    $("#chatCenter").classList.add("asked");
+    runQuestion(text, $("#db").value, $("#rerank").checked);
+  };
   $("#db").onchange = renderExamples;
   $("#ask").onclick = submit;
-  $("#q").onkeydown = e => { if (e.key === "Enter" && (e.ctrlKey || e.metaKey)) submit(); };
+  q.oninput = grow;
+  q.onkeydown = e => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); submit(); } };   // Shift+Enter = new line
   renderExamples();
-  if (params.get("q")) { $("#q").value = params.get("q"); if (params.get("run")) submit(); }
+  q.focus();
+  if (params.get("q")) { q.value = params.get("q"); grow(); if (params.get("run")) submit(); }
 }
 
 function buildPipeline() {
@@ -267,7 +282,7 @@ function toCsv(columns, rows) {
 }
 function drawChart(canvas, chart, accent) {
   if (typeof Chart === "undefined") { canvas.parentElement.innerHTML = '<div class="empty">Chart library not loaded (check your internet connection).</div>'; return; }
-  const palette = [accent, "#2F6BFF", "#94A3B8"];
+  const palette = [accent, "#60A5FA", "#A5C3EE"];
   const horizontal = chart.type === "bar" && (chart.labels.length > 7 || Math.max(...chart.labels.map(l => l.length)) > 14);
   charts.push(new Chart(canvas, {type: chart.type,
     data: {labels: chart.labels, datasets: chart.series.map((s, i) => ({label: s.name, data: s.data,
@@ -275,7 +290,7 @@ function drawChart(canvas, chart, accent) {
       borderWidth: 2, borderRadius: 6, tension: .3, fill: chart.type === "line" && i === 0, pointRadius: chart.type === "line" ? 3 : 0}))},
     options: {indexAxis: horizontal ? "y" : "x", responsive: true, maintainAspectRatio: false,
       plugins: {legend: {display: chart.series.length > 1}},
-      scales: {x: {grid: {display: false}}, y: {grid: {color: "#EEF1F7"}, beginAtZero: true}}}}));
+      scales: {x: {grid: {display: false}}, y: {grid: {color: "#EEF3FB"}, border: {display: false}, beginAtZero: true}}}}));
 }
 
 function renderResults(r) {
@@ -318,7 +333,7 @@ function renderResults(r) {
 async function viewExplorer(parts) {
   const current = DOMAINS[parts[1]] ? parts[1] : "financial";
   const d = domainOf(current);
-  setTitle("Database Explorer", "The real schema of each connected database, read from the backend");
+  setTitle("Database Explorer");
   view.innerHTML = `<div class="tabs">${Object.entries(DOMAINS).map(([id, x]) => `<a class="tab ${id === current ? "active" : ""}" href="#/explorer/${id}" style="${vars(x)}">${svg(x.icon)} ${x.label}</a>`).join("")}</div>
     <div id="schema" style="${vars(d)}"><div class="skeleton"></div></div>`;
   const box = $("#schema");
@@ -346,7 +361,7 @@ async function viewExplorer(parts) {
 
 // ---------- history ----------
 async function viewHistory() {
-  setTitle("Query History", "Every question asked in this app, stored in the application database");
+  setTitle("Query History");
   view.innerHTML = '<div class="card"><div id="hist"><div class="skeleton"></div></div></div>';
   let items;
   try { items = (await api("/api/history?limit=100")).items; }
@@ -360,10 +375,22 @@ async function viewHistory() {
 }
 
 // ---------- start ----------
-$("#brandMark").innerHTML = svg("spark", 18);
 const NAV = {dashboard: ["grid", "Dashboard"], assistant: ["spark", "AI Assistant"], explorer: ["db", "Database Explorer"], history: ["clock", "Query History"]};
 $$("#nav a").forEach(a => { const [i, t] = NAV[a.dataset.page]; a.innerHTML = `${svg(i)}<span>${t}</span>`; });
-$("#menuBtn").onclick = () => $("#sidebar").classList.toggle("open");
+// Show / hide the menu: a slide-in drawer on small screens, a collapsible sidebar on large ones (remembered)
+const MENU_ICON = '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="16" rx="3"/><path d="M9 4v16"/></svg>';
+$("#menuBtn").innerHTML = MENU_ICON;
+$("#brandMark").innerHTML = MENU_ICON;
+try { if (localStorage.getItem("navCollapsed") === "1") document.body.classList.add("nav-collapsed"); } catch (e) {}
+const toggleMenu = () => {
+  if (window.innerWidth <= 900) { $("#sidebar").classList.toggle("open"); return; }
+  const collapsed = document.body.classList.toggle("nav-collapsed");
+  try { localStorage.setItem("navCollapsed", collapsed ? "1" : "0"); } catch (e) {}
+};
+$("#brandMark").onclick = toggleMenu;     // the button next to "InsightIQ" hides the menu
+$("#menuBtn").onclick = toggleMenu;       // shown only while the menu is hidden, to bring it back
+// Opening the app always lands on the AI Assistant
+if (!(location.hash || "").startsWith("#/assistant")) history.replaceState(null, "", "#/assistant");
 window.addEventListener("hashchange", route);
 loadHealth(); setInterval(loadHealth, 30000);
 route();
